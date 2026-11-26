@@ -1,0 +1,36 @@
+{
+  "programs": [
+    {
+      "program": "tides",
+      "title": "潮汐与港口",
+      "cues": [
+        {
+          "cue": "pier",
+          "window": [2, 8],
+          "source": "harbor-audio#pier",
+          "translations": [
+            {"language": "zh", "revision": "morning", "text": "潮水正漫过旧码头。", "reading_beats": 3, "source": "zh-morning:pier"},
+            {"language": "en", "revision": "morning", "text": "The tide is rising over the old pier.", "reading_beats": 3, "source": "en-morning:pier"}
+          ]
+        },
+        {
+          "cue": "aside",
+          "window": [10, 11],
+          "source": "harbor-audio#aside",
+          "translations": [
+            {"language": "en", "revision": "omitted", "text": "  ", "source": "en-morning:aside"}
+          ]
+        },
+        {
+          "cue": "bell",
+          "window": [8, 11],
+          "source": "harbor-audio#bell",
+          "translations": [
+            {"language": "zh", "revision": "morning", "text": "水手听到了归港钟。", "reading_beats": 3, "source": "zh-morning:bell"},
+            {"language": "en", "revision": "morning", "text": "The harbor bell called the crews home.", "reading_beats": 3, "source": "en-morning:bell"}
+          ]
+        }
+      ]
+    }
+  ]
+}

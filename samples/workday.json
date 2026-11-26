@@ -1,0 +1,31 @@
+{
+  "program": "tides",
+  "original": {
+    "languages": {"zh": true, "en": false},
+    "occurrences": [
+      {"occurrence": "A", "cue": "pier", "language": "zh", "translation": {"program": "tides", "cue": "pier", "language": "zh", "revision": "morning"}},
+      {"occurrence": "O", "cue": "aside", "language": "en", "translation": {"program": "tides", "cue": "aside", "language": "en", "revision": "omitted"}},
+      {"occurrence": "B", "cue": "pier", "language": "zh", "translation": {"program": "tides", "cue": "pier", "language": "zh", "revision": "morning"}},
+      {"occurrence": "C", "cue": "bell", "language": "en", "translation": {"program": "tides", "cue": "bell", "language": "en", "revision": "morning"}}
+    ]
+  },
+  "edit_cue": {
+    "cue": "pier", "window": [2, 8], "source": "harbor-audio#pier",
+    "translations": [
+      {"language": "zh", "revision": "evening", "text": "潮水淹过码头。", "reading_beats": 2, "source": "zh-evening:pier"}
+    ]
+  },
+  "next_draft": {
+    "languages": {"zh": true, "en": true},
+    "occurrences": [
+      {"occurrence": "B", "cue": "pier", "language": "zh", "translation": {"program": "tides", "cue": "pier", "language": "zh", "revision": "evening"}},
+      {"occurrence": "A", "cue": "pier", "language": "zh", "translation": {"program": "tides", "cue": "pier", "language": "zh", "revision": "morning"}},
+      {"occurrence": "C", "cue": "bell", "language": "en", "translation": {"program": "tides", "cue": "bell", "language": "en", "revision": "morning"}}
+    ]
+  },
+  "expected": {
+    "original_schedule": [["A", "ready", [2, 5]], ["O", "skipped", null], ["B", "ready", [5, 8]], ["C", "ready", [8, 11]]],
+    "next_schedule": [["B", "ready", [2, 4]], ["A", "ready", [4, 7]], ["C", "ready", [8, 11]]],
+    "display": [["A", 1, "zh-morning:pier"], ["B", 2, "zh-morning:pier"], ["C", 3, "en-morning:bell"]]
+  }
+}
