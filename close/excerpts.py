@@ -2,14 +2,13 @@ from dataclasses import dataclass
 import json
 import sqlite3
 
-from release.snapshots import ReleaseEntry
-from show.display_log import DisplayFact
+from show.display_log import DisplayFact, decode_frozen_entry
 
 
 @dataclass(frozen=True, slots=True)
 class ExcerptRow:
     display_seq: int
-    entry: ReleaseEntry
+    entry: object
 
     def as_dict(self):
         return {'display_seq': self.display_seq, **self.entry.as_dict()}
@@ -53,7 +52,7 @@ def _decode(row) -> CloseExcerpt | None:
     if row is None:
         return None
     excerpt, show, release, draft, encoded = row
-    rows = tuple(ExcerptRow(item['display_seq'], ReleaseEntry.from_dict(item))
+    rows = tuple(ExcerptRow(item['display_seq'], decode_frozen_entry(item))
                  for item in json.loads(encoded))
     return CloseExcerpt(excerpt, show, release, draft, rows)
 

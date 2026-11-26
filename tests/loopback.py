@@ -159,6 +159,120 @@ def _expect(actual, expected):
         raise AssertionError(f'Expected {expected!r}, received {actual!r}')
 
 
+def _bilingual_entry(http, program, number, cue, *, kept='zh', downgradable=True,
+                     zh_rev='r', en_rev='r'):
+    return {'occurrence': number, 'kept_language': kept, 'downgradable': downgradable,
+            'translations': [
+                {'program': program, 'cue': cue, 'language': 'zh', 'revision': zh_rev},
+                {'program': program, 'cue': cue, 'language': 'en', 'revision': en_rev},
+            ]}
+
+
+def _register_dual(http, program, cue, window, *, zh_beats, en_beats,
+                   zh_rev='r', en_rev='r'):
+    http.post(f'/programs/{program}/cues', {
+        'cue': cue, 'window': window, 'source': f'harbor-audio#{cue}',
+        'translations': [
+            translation(zh_rev, f'{cue}中文。', zh_beats, language='zh',
+                        source=f'zh-desk:{cue}:{zh_rev}'),
+            translation(en_rev, f'{cue} English.', en_beats, language='en',
+                        source=f'en-desk:{cue}:{en_rev}'),
+        ],
+    })
+
+
+def bilingual_demo(http, program):
+    """Exercise bilingual sign-off: quota choice, forced-bilingual block and reopen replay."""
+    # Three adjacent groups share one license window [2,10). Bilingual takes the
+    # longer 3-beat route; the kept zh revision reads in 2 beats.
+    for cue in ('g1', 'g2', 'g3'):
+        _register_dual(http, program, cue, [2, 10], zh_beats=2, en_beats=3, zh_rev='short')
+    draft = http.post(f'/programs/{program}/drafts', {
+        'languages': {'zh': True, 'en': True},
+        'occurrences': [
+            {'occurrence': n, 'cue': cue, 'language': 'zh',
+             'translation': {'program': program, 'cue': cue, 'language': 'zh', 'revision': 'short'}}
+            for n, cue in (('1', 'g1'), ('2', 'g2'), ('3', 'g3'))],
+    })
+    entries = [_bilingual_entry(http, program, n, cue, zh_rev='short')
+               for n, cue in (('1', 'g1'), ('2', 'g2'), ('3', 'g3'))]
+    sign_path = f'/drafts/{draft["draft"]}/bilingual-releases'
+
+    # The stage manager first tries to keep every group bilingual; the quota is
+    # the real blocker even though a plan exists with one downgrade.
+    refused = http.post(sign_path, {'max_downgrades': 0, 'entries': entries}, status=409)
+    _expect(refused['error'], 'bilingual_plan_blocked')
+    _expect(refused['diagnostics'][0]['code'], 'downgrade_quota')
+    _expect(refused['diagnostics'][0]['required_downgrades'], 1)
+
+    # One downgrade allowed: earlier groups stay bilingual and yield the quota,
+    # so only the latest group drops to its kept single language.
+    signed = http.post(sign_path, {'max_downgrades': 1, 'entries': entries})
+    modes = [[e['occurrence'], e['mode'], e['interval']] for e in signed['entries']]
+    _expect(modes, [['1', 'bilingual', [2, 5]], ['2', 'bilingual', [5, 8]],
+                    ['3', 'monolingual', [8, 10]]])
+    _expect(signed['downgrades_used'], 1)
+    _expect(http.get(f'/releases/{signed["release"]}'), signed)
+
+    # A forced-bilingual group whose bilingual duration overflows its own window
+    # cannot be signed at all; the diagnostic names the unsatisfiable window.
+    _register_dual(http, program, 'forced', [2, 7], zh_beats=6, en_beats=2)
+    forced_draft = http.post(f'/programs/{program}/drafts', {
+        'languages': {'zh': True, 'en': True},
+        'occurrences': [{'occurrence': 'F', 'cue': 'forced', 'language': 'en',
+                         'translation': {'program': program, 'cue': 'forced',
+                                         'language': 'en', 'revision': 'r'}}]})
+    forced_entry = [_bilingual_entry(http, program, 'F', 'forced', kept='en',
+                                     downgradable=False)]
+    blocked = http.post(f'/drafts/{forced_draft["draft"]}/bilingual-releases',
+                        {'max_downgrades': 0, 'entries': forced_entry}, status=409)
+    _expect(blocked['diagnostics'][0]['code'], 'bilingual_required')
+    _expect(blocked['diagnostics'][0]['window'], [2, 7])
+    # No release rows are written for a refused sign-off.
+    _expect(http.query('SELECT COUNT(*) FROM bilingual_releases'), [(1,)])
+
+    # Drive the signed release on the floor. One group forms one actual first
+    # execution; the bilingual rows carry both adopted source routes.
+    opened = http.post('/shows', {'release': signed['release']})
+    show_path = f'/shows/{opened["show"]}'
+    advance = show_path + '/advance'
+    first = http.post(advance, {'request': 'desk-1', 'expected': '1'}, status=200)
+    _expect([c['language'] for c in first['captions']], ['zh', 'en'])
+    _expect([c['source']['translation_source'] for c in first['captions']],
+            ['zh-desk:g1:short', 'en-desk:g1:r'])
+    # The desk loses the answer: reopen and replay the same request number to
+    # retrieve the original group, then verify both routes again.
+    http.restart()
+    replay = http.post(advance, {'request': 'desk-1', 'expected': '1'}, status=200)
+    _expect(replay, first)
+    _expect(http.query(
+        'SELECT COUNT(*) FROM display_facts WHERE show = ?', (opened['show'],)), [(1,)])
+    # A re-sent translation revision never changes the frozen sign-off or shown rows.
+    http.post(f'/programs/{program}/cues', {
+        'cue': 'g1', 'window': [2, 10], 'source': 'harbor-audio#g1',
+        'translations': [translation('late', '迟到的新译文。', 1, language='zh',
+                                     source='zh-late:g1')]})
+    _expect(http.get(f'/releases/{signed["release"]}'), signed)
+    http.post(advance, {'request': 'desk-2', 'expected': '2'}, status=200)
+    third = http.post(advance, {'request': 'desk-3', 'expected': '3'}, status=200)
+    _expect(third['languages'], ['zh'])
+    finish = http.post(show_path + '/finish', {}, status=200)
+    excerpt = http.get(f'/excerpts/{finish["excerpt"]}')
+    summary = [[row['occurrence'], row['mode'],
+                [c['language'] for c in row['captions']]] for row in excerpt['rows']]
+    _expect(summary, [['1', 'bilingual', ['zh', 'en']], ['2', 'bilingual', ['zh', 'en']],
+                      ['3', 'monolingual', ['zh']]])
+    emit_scenario('v9.bilingual_tour', {'quota': 1},
+                  [['1', 'bilingual'], ['2', 'bilingual'], ['3', 'monolingual']],
+                  [[e['occurrence'], e['mode']] for e in signed['entries']],
+                  ['zh', 'en'], excerpt['rows'][0]['languages'],
+                  ['bilingual/plan.py', 'bilingual/issue.py', 'show/advance.py',
+                   'close/excerpts.py'],
+                  'Keep the most bilingual groups, push the single downgrade latest, '
+                  'reject forced-bilingual overflow and replay both source routes after reopen.')
+    return signed, excerpt
+
+
 def demo():
     catalog = load_sample('catalog.json')
     day = load_sample('workday.json')
@@ -217,6 +331,13 @@ def demo():
             print(json.dumps({'original_release': release['release'], 'next_release': next_release['release'],
                               'preview': planned, 'next_schedule': schedule(next_release['entries']),
                               'first_receipt_b': b, 'excerpt': archived}, ensure_ascii=False, indent=2))
+
+            bilingual_signed, bilingual_excerpt = bilingual_demo(http, program)
+            print(json.dumps({'bilingual_release': bilingual_signed['release'],
+                              'bilingual_modes': [[e['occurrence'], e['mode'], e['interval']]
+                                                  for e in bilingual_signed['entries']],
+                              'bilingual_excerpt_rows': len(bilingual_excerpt['rows'])},
+                             ensure_ascii=False, indent=2))
     return 0
 
 

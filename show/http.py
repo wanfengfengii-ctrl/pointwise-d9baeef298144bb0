@@ -14,6 +14,8 @@ from catalog.seed import initialize_catalog
 from catalog.translations import (
     TranslationConflict, create_translation_tables, register_cue_with_translations,
 )
+from bilingual.issue import BilingualPlanBlocked, build_bilingual_snapshot
+from bilingual.repository import create_bilingual_tables, insert_bilingual_release
 from close.excerpts import create_excerpt_tables
 from close.finalize import CloseIncomplete, finish_show
 from close.lookup import UnknownExcerpt, read_excerpt
@@ -55,6 +57,7 @@ def initialize_database(database, seed=None):
         create_display_tables(db)
         create_receipt_tables(db)
         create_excerpt_tables(db)
+        create_bilingual_tables(db)
         if seed is not None:
             initialize_catalog(db, seed)
 
@@ -79,6 +82,10 @@ def _route(db, method, parts, data):
         case 'POST', ['releases']:
             draft = require_record_id(data.get('draft'), 'draft')
             return 201, issue_release(db, draft).as_dict()
+        case 'POST', ['drafts', draft, 'bilingual-releases']:
+            draft_number = _path_id(draft)
+            snapshot = build_bilingual_snapshot(db, draft_number, data)
+            return 201, insert_bilingual_release(db, snapshot).as_dict()
         case 'GET', ['releases', release]:
             return 200, read_release(db, _path_id(release)).as_dict()
         case 'POST', ['shows']:
@@ -127,6 +134,9 @@ def dispatch_request(database, method, path, body=None):
             return _route(db, method, parts, data)
     except AdvanceConflict as exc:
         return _error(409, exc.code, exc, **exc.details)
+    except BilingualPlanBlocked as exc:
+        payload = exc.as_dict()
+        return 409, payload
     except PublicationBlocked as exc:
         return _error(409, 'publication_blocked', exc, preview=exc.trial.as_dict())
     except tuple(_HTTP_ERRORS) as exc:

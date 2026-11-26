@@ -5,14 +5,29 @@ import sqlite3
 from release.snapshots import ReleaseEntry
 
 
+def decode_frozen_entry(data: dict):
+    if data.get('kind') == 'bilingual_entry':
+        from bilingual.snapshots import BilingualReleaseEntry
+        return BilingualReleaseEntry.from_dict(data)
+    return ReleaseEntry.from_dict(data)
+
+
 @dataclass(frozen=True, slots=True)
 class DisplayFact:
     show: int
     display_seq: int
-    entry: ReleaseEntry
+    entry: object
 
     def as_dict(self):
         return {'display_seq': self.display_seq, **self.entry.as_dict()}
+
+    def frozen_identity(self):
+        """Occurrence plus every adopted source route for end-of-show verification."""
+        if hasattr(self.entry, 'captions'):
+            sources = tuple(caption.source for caption in self.entry.captions)
+            return self.entry.occurrence, self.entry.mode, sources, self.entry.interval
+        source = self.entry.source
+        return self.entry.occurrence, self.entry.status, source, self.entry.interval
 
 
 def create_display_tables(db: sqlite3.Connection):
@@ -37,5 +52,5 @@ def list_display_facts(db: sqlite3.Connection, show: int) -> tuple[DisplayFact, 
     rows = db.execute('''
         SELECT display_seq, entry_json FROM display_facts WHERE show = ? ORDER BY display_seq
     ''', (show,))
-    return tuple(DisplayFact(show, sequence, ReleaseEntry.from_dict(json.loads(entry)))
+    return tuple(DisplayFact(show, sequence, decode_frozen_entry(json.loads(entry)))
                  for sequence, entry in rows)

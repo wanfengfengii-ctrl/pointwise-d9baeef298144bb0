@@ -28,7 +28,8 @@ python3 -B -m show.http serve --db tides.sqlite3 --port 8000
 | `POST /programs/{program}/drafts` | 输入 `languages` 和 `occurrences`。返回 `draft`、`program` 和有序 `occurrences` 出现号。 |
 | `GET /drafts/{draft}/preview` | 返回 `draft`、`program`、按稿序的 `entries`、`diagnostics` 和 `publishable`。 |
 | `POST /releases` | 输入 `{"draft":1}`。返回 `release`、`draft`、`program` 和冻结 `entries`。有障碍时返回 409 及 `preview`。 |
-| `GET /releases/{release}` | 返回同一份固定发行内容。 |
+| `POST /drafts/{draft}/bilingual-releases` | 双语签发。输入 `max_downgrades` 与按稿序对齐的 `entries`，每份给出 `occurrence`、两份固定 `translations`、`kept_language` 和 `downgradable`。返回带 `kind:"bilingual"` 的冻结发行。无法满足窗口或额度时返回 409 `bilingual_plan_blocked` 及结构化 `diagnostics`。 |
+| `GET /releases/{release}` | 返回同一份固定发行内容（历史单语发行或双语发行）。 |
 | `POST /shows` | 输入 `{"release":1}`。返回 `show`、`release`、`next_occurrence`。 |
 | `POST /shows/{show}/advance` | 输入 `{"request":"desk-01","expected":"A"}`。返回出屏行、`show`、`release`、`request`、`display_seq` 和该次成功后的 `next_occurrence`。 |
 | `POST /shows/{show}/finish` | 输入 `{}`。齐备后返回 `show`、`excerpt`，再次办理复领同一号。 |
@@ -43,6 +44,19 @@ python3 -B -m show.http serve --db tides.sqlite3 --port 8000
 起拍为本项窗起点与上一可计算项候选结束拍的较大值。读屏拍数必须是正整数，布尔值及小数无效。候选结束拍等于起拍加读屏拍数，等于窗末时通过。超窗出现保留候选区间，下一可计算出现仍使用它的结束拍。没有候选区间的出现不推进拍界。`entries` 标示 `ready`、`skipped` 或 `blocked`，并给出 `window`、`interval`、`text`、`reading_beats` 和已能解析的 `source`。诊断给出 `occurrence`、`code`、`window` 和 `interval`。
 
 必需项缺文报告 `required_translation`。可选项缺文或正文全为空白时显示 `skipped`，仍保留已解析出处，`interval` 为空。显式译句找不到、提示或语言错配、提示未知、拍数无效或超窗都会阻断签发。固定发行含可选空项，待播序列仅含 `ready` 项。
+
+## 双语签发
+
+双语签发在既有稿号上办理，不改动原稿。请求的 `entries` 必须与稿件出现逐一对应、同序且同提示，每份固定两条分属不同已选语言的译句引用，并给出必留语言 `kept_language` 与是否允许降级 `downgradable`。两条译句必须都能解析到非空白正文且读屏拍数为正整数；条目数量、出现身份、语言或引用不合规返回 422，且不写入任何发行行。
+
+每组出现采用同一个起拍。双语组占拍取两条译句读拍的较长者；允许降级的组可只保留必留语言，按该语言读拍占位。所有组都必须完整落在自身原声许可窗 `[start,end)` 内且互不重叠，起拍恒为“本窗起点与上一组结束拍的较大值”。`max_downgrades` 是舞监为全稿设定的最多降级次数。
+
+排定模式时先最大化双语组数；并列时优先保留靠前出现的双语（即把降级尽量推到靠后的可降级组）。模式选定后依序给出每组最早可行起拍。规划用动态规划按“降级次数 → 最小可达结束拍”逐层推进，时间复杂度约为 O(n²)，不逐拍搜索，也不枚举 2ⁿ 种双语组合；全稿最多 100 条、拍值可达十亿时仍按整数算术直接计算。
+
+没有可行计划时返回 409 且不签发：任何模式组合都无法让某组入窗时给出 `outside_window`（可降级组）或 `bilingual_required`（禁止降级组），并附该组在当前最优前界下的候选区间；窗口本身可满足但需要的降级数超过额度时给出 `downgrade_quota`，附 `required_downgrades` 与 `max_downgrades`。
+
+双语发行冻结每组实际采用的单语或双语、组拍位 `interval` 与每条译句的完整来源。双语组的 `captions` 同时含两路来源，`languages` 列出实际语言；降级组仅含必留语言一路。一组只形成一条实际首执，推进与收班沿用既有单号复领机制：现场失答可凭原请求号取回该组结果，重开服务或后续重发译句修订都不会改动原签发或已出屏行。收班摘录按实显序列明列每行实际语言与原译句来源；历史单语场与旧摘录照常读回。
+
 
 新推进必须指定当前待播出现。错序、完播后发起新推进和成功请求号异参复用返回 409。成功首执保留首次结果，同场同号同参在后续推进、收班或服务重开后仍复领原值。推进与实显在同一 SQLite 写事务提交。收班先核对出现身份、序号及冻结内容，再从实际账行生成摘录。可播项为空的场可领取零行摘录。
 

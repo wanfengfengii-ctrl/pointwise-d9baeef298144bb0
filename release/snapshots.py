@@ -52,5 +52,9 @@ def build_release_snapshot(trial: TimingTrial) -> ReleaseSnapshot:
     return ReleaseSnapshot(None, trial.draft, trial.program, entries)
 
 
-def playable_entries(snapshot: ReleaseSnapshot) -> tuple[ReleaseEntry, ...]:
-    return tuple(entry for entry in snapshot.entries if entry.status == 'ready')
+def playable_entries(snapshot) -> tuple:
+    """Playable frozen entries for either a mono or a bilingual release."""
+    if isinstance(snapshot, ReleaseSnapshot):
+        return tuple(entry for entry in snapshot.entries if entry.status == 'ready')
+    from bilingual.snapshots import playable_bilingual_entries
+    return playable_bilingual_entries(snapshot)
